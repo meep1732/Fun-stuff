@@ -1,0 +1,104 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes"><title>Calm Flight one</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#173a5e;color:#fff;font:16px ui-rounded,system-ui,sans-serif;touch-action:none;-webkit-user-select:none;user-select:none}
+canvas{display:block;width:100vw;height:100vh;height:100dvh}
+button{font:inherit;color:#fff;background:#0b2239aa;border:1px solid #fff6;border-radius:12px;padding:10px 14px}
+#gear{position:fixed;top:calc(8px + env(safe-area-inset-top));right:calc(12px + env(safe-area-inset-right))}
+#menu{position:fixed;inset:0;background:#0b2239f2;overflow:auto;touch-action:pan-y;padding:calc(16px + env(safe-area-inset-top)) max(20px,env(safe-area-inset-right)) 30px max(20px,env(safe-area-inset-left))}
+.row{display:flex;justify-content:space-between;align-items:center;padding:6px;border-radius:12px}.row.sel{background:#ffffff26}
+[hidden]{display:none!important}
+</style></head><body><canvas id="c"></canvas><button id="gear">Settings</button><div id="menu" hidden></div>
+<script>
+const OPT={
+ plane:['Plane color',['Red','Yellow','Blue','White','Pink','Green']],
+ sky:['Time of day',['Day','Sunset','Night','Dawn','Auto cycle']],
+ land:['Scenery',['Green hills','Desert','Snow','Ocean islands']],
+ hills:['Hill height',['Low','Medium','Tall']],
+ clouds:['Clouds',['Few','Some','Lots','None']],
+ weather:['Weather',['Clear','Rain','Snowfall']],
+ speed:['Flight speed',['Relaxed','Normal','Fast']],
+ sens:['Steering',['Gentle','Normal','Quick']],
+ invert:['Up and down',['Push up to climb','Flight stick style']],
+ landing:['Landings',['Forgiving','Realistic','Cannot crash']],
+ gap:['Runway spacing',['Short','Medium','Long']],
+ sound:['Engine sound',['Off','On']],
+ hud:['Flight readout',['Show','Hide']]};
+const S={};for(const k in OPT)S[k]=0;S.speed=1;S.sens=1;S.clouds=1;S.hills=1;S.gap=1;
+try{const v=JSON.parse(localStorage.getItem('calm1'));for(const k in OPT)if(v&&OPT[k][1][v[k]]!==undefined)S[k]=v[k]}catch(e){}
+const save=()=>{try{localStorage.setItem('calm1',JSON.stringify(S))}catch(e){}};
+const c=document.getElementById('c'),g=c.getContext('2d'),menu=document.getElementById('menu'),gear=document.getElementById('gear');
+let W,H;function size(){const d=devicePixelRatio||1;W=c.clientWidth;H=c.clientHeight;c.width=W*d;c.height=H*d;g.setTransform(d,0,0,d,0,0)}addEventListener('resize',size);size();
+let p,msg,msgT=0,flights=0,sel=0,pad={},prev=[],touch={},keys={},t=0;
+const say=(m,s=3)=>{msg=m;msgT=s};
+const gapLen=()=>[2500,4500,8000][S.gap];
+function runway(x){const n=Math.round(x/gapLen());return{n,x:n*gapLen(),on:Math.abs(x-n*gapLen())<450}}
+function ground(x){const d=Math.abs(x-runway(x).x),k=Math.min(1,Math.max(0,(d-500)/500));
+ return k*[60,150,280][S.hills]*(.55+.3*Math.sin(x/390)+.15*Math.sin(x/137))}
+function reset(x=0){p={x:x-300,y:0,a:0,v:0,thr:0,air:false,flew:false};say('Hold the right side (or RT) for power, then pull up',6)}
+reset();
+function draw_menu(){menu.innerHTML='<h2>Settings</h2>';
+ Object.keys(OPT).forEach((k,i)=>{const r=document.createElement('div');r.className='row'+(i==sel?' sel':'');r.innerHTML='<span>'+OPT[k][0]+'</span>';const b=document.createElement('button');b.textContent=OPT[k][1][S[k]];b.onclick=()=>{sel=i;change(k,1)};r.append(b);menu.append(r)});
+ for(const[n,f]of[['Restart on runway',()=>{reset(runway(p.x).x);toggle()}],['Back to flying',toggle]]){const b=document.createElement('button');b.textContent=n;b.onclick=f;b.style.margin='12px 8px 0 0';menu.append(b)}}
+function change(k,d){const n=OPT[k][1].length;S[k]=(S[k]+d+n)%n;save();const y=menu.scrollTop;draw_menu();menu.scrollTop=y;audio()}
+function toggle(){menu.hidden=!menu.hidden;touch={};if(!menu.hidden)draw_menu()}
+gear.onclick=toggle;
+let ac,osc,vol;function audio(){if(!ac){if(!S.sound)return;ac=new(window.AudioContext||window.webkitAudioContext)();osc=ac.createOscillator();osc.type='triangle';vol=ac.createGain();vol.gain.value=0;osc.connect(vol).connect(ac.destination);osc.start()}ac.resume()}
+function pt(e){e.preventDefault();audio();for(const f of e.changedTouches){if(e.type=='touchend'||e.type=='touchcancel'){delete touch[f.identifier];continue}
+ const o=touch[f.identifier]||(touch[f.identifier]={x0:f.clientX,y0:f.clientY});o.x=f.clientX;o.y=f.clientY}}
+['touchstart','touchmove','touchend','touchcancel'].forEach(n=>c.addEventListener(n,pt,{passive:false}));
+addEventListener('keydown',e=>{keys[e.key]=1;if(e.key=='Escape')toggle();audio()});addEventListener('keyup',e=>keys[e.key]=0);
+function input(dt){let pitch=0,dthr=0;
+ const gp=[...(navigator.getGamepads?navigator.getGamepads():[])].find(x=>x);
+ if(gp){const b=gp.buttons.map(x=>x.value),hit=i=>b[i]>.5&&!(prev[i]>.5),ax=Math.abs(gp.axes[1])>.15?gp.axes[1]:0;
+  if(hit(9))toggle();
+  if(!menu.hidden){const ks=Object.keys(OPT);if(hit(12)){sel=(sel+ks.length-1)%ks.length;draw_menu()}if(hit(13)){sel=(sel+1)%ks.length;draw_menu()}
+   if(hit(12)||hit(13))menu.children[sel+1].scrollIntoView({block:'nearest'});
+   if(hit(14))change(ks[sel],-1);if(hit(15)||hit(0))change(ks[sel],1);if(hit(1))toggle()}
+  else{pitch=-ax+(b[12]||0)-(b[13]||0);dthr=(b[7]||0)-(b[6]||0);if(hit(3))reset(runway(p.x).x);if(hit(2))change('sky',1)}
+  prev=b}
+ for(const o of Object.values(touch)){if(o.x0<W/2)pitch+=(o.y0-o.y)/60;else dthr+=o.y<H/2?1:(o.y>H*.8?-1:1)}
+ pitch+=(keys.ArrowUp?1:0)-(keys.ArrowDown?1:0);dthr+=(keys.d?1:0)-(keys.a?1:0);
+ if(S.invert)pitch=-pitch;return[Math.max(-1,Math.min(1,pitch)),dthr]}
+function step(dt){const[pi,dth]=input(dt);if(!menu.hidden)return;t+=dt;msgT-=dt;
+ p.thr=Math.max(0,Math.min(1,p.thr+dth*dt*.6));
+ const top=[150,220,320][S.speed],turn=[.5,.8,1.2][S.sens];
+ p.v+=(p.thr*top-p.v)*dt*(p.air?.5:.7);
+ if(!p.air){p.y=ground(p.x);p.a=0;if(p.v>top*.45&&pi>.2){p.air=true;p.flew=true;p.a=.2;p.y+=2;say('Airborne. Land on any runway when you like')}}
+ else{p.a+=pi*turn*dt;p.a*=1-dt*(pi?.1:.6);p.a=Math.max(-.6,Math.min(.6,p.a));
+  const stall=p.v<top*.35?(top*.35-p.v)*1.2:0;
+  p.y+=(Math.sin(p.a)*p.v-stall)*dt;if(p.y>800){p.y=800;p.a=Math.min(p.a,0)}
+  const gy=ground(p.x);
+  if(p.y<=gy){const r=runway(p.x),soft=Math.abs(p.a)<(S.landing?.15:.35)&&p.v<top*(S.landing?.65:.9);
+   if(S.landing==2||(r.on&&soft)){p.air=false;p.y=gy;p.a=0;say(r.on?'Smooth landing. Flights: '+(++flights):'Touched down off the runway')}
+   else{reset(r.x);say(r.on?'Too steep or fast. Try again':'Missed the runway. Try again')}}}
+ if(!p.air&&dth<0)p.v*=1-dt;
+ p.x+=Math.cos(p.a)*p.v*dt;
+ if(vol){vol.gain.value=S.sound?.03+p.thr*.03:0;osc.frequency.value=55+p.thr*70}}
+function draw(){const sky=S.sky==4?[0,1,2,3][Math.floor(t/45)%4]:S.sky;
+ const sk=[['#3f8fd8','#bfe6ff'],['#4b3b86','#ffae6b'],['#050b24','#27406b'],['#6c7fc4','#ffd6c9']][sky];
+ const gr=g.createLinearGradient(0,0,0,H);gr.addColorStop(0,sk[0]);gr.addColorStop(1,sk[1]);g.fillStyle=gr;g.fillRect(0,0,W,H);
+ const z=Math.min(1,H/520),vw=W/z,vh=H/z;g.save();g.scale(z,z);
+ const camY=Math.max(0,p.y-vh*.45),X=x=>x-p.x+vw*.3,Y=y=>vh*.82-y+camY;
+ g.fillStyle=sky==2?'#fff':'#fff7c2';g.beginPath();g.arc(vw*.78,vh*.18,28,0,7);g.fill();
+ if(sky==2)for(let i=0;i<60;i++)g.fillRect((i*137)%vw,(i*71)%(vh*.6),2,2);
+ g.fillStyle=sky==2?'#ffffff22':'#ffffffb0';const nc=[6,14,30,0][S.clouds];
+ for(let i=0;i<nc;i++){const span=vw+400,x=((i*523-p.x*.3)%span+span)%span-200,y=40+(i*97)%320+camY*.3;g.beginPath();for(let j=0;j<3;j++)g.ellipse(x+j*32,y-(j==1?12:0),34,20,0,0,7);g.fill()}
+ const col=[['#4f8f6a','#2f6b45'],['#d9a066','#b9783f'],['#c5d8e8','#eef6ff'],['#2d7f9d','#c9b27a']][S.land];
+ g.fillStyle=col[0];g.beginPath();g.moveTo(0,vh);for(let x=0;x<=vw+20;x+=20)g.lineTo(x,vh*.68+camY*.5+40*Math.sin((x+p.x*.25)/160));g.lineTo(vw,vh);g.fill();
+ g.fillStyle=col[1];g.beginPath();g.moveTo(0,vh+camY);for(let x=0;x<=vw+12;x+=12)g.lineTo(x,Y(ground(x+p.x-vw*.3)));g.lineTo(vw,vh+camY);g.fill();
+ for(let n=Math.floor((p.x-vw)/gapLen());n<=Math.ceil((p.x+vw*2)/gapLen());n++){const x=X(n*gapLen());g.fillStyle='#3a3f47';g.fillRect(x-450,Y(0),900,12);g.fillStyle='#fff';for(let i=-430;i<430;i+=70)g.fillRect(x+i,Y(0)+5,30,2);g.fillStyle=sky==2?'#ffd34d':'#e8e8e8';g.fillRect(x-500,Y(60),40,60);g.fillStyle='#e5533d';g.fillRect(x-505,Y(72),50,12)}
+ g.save();g.translate(X(p.x),Y(p.y)-18);g.rotate(-p.a);
+ const pc=['#e5533d','#ffc83d','#3d7fe5','#f4f4f4','#f27ab0','#3fae6a'][S.plane];
+ g.fillStyle=pc;g.beginPath();g.ellipse(0,0,36,11,0,0,7);g.fill();g.beginPath();g.moveTo(-26,-4);g.lineTo(-40,-24);g.lineTo(-30,-24);g.lineTo(-14,-5);g.fill();
+ g.fillStyle='#1d2b3a';g.fillRect(-10,2,26,6);g.fillStyle='#bfe9ff';g.beginPath();g.arc(8,-8,8,Math.PI,0);g.fill();
+ g.fillStyle='#222';g.beginPath();g.arc(12,14,4,0,7);g.arc(-14,13,3,0,7);g.fill();g.fillRect(36,-14*Math.abs(Math.sin(t*30*p.thr)),3,28*Math.abs(Math.sin(t*30*p.thr)));g.restore();
+ if(S.weather){g.fillStyle=S.weather==1?'#cfe4ff99':'#fff';for(let i=0;i<120;i++){const r=S.weather==1,y=(i*89+t*(r?600:60))%vh,x=((i*151-p.x*(r?1:.6))%vw+vw)%vw;g.fillRect(x,y,r?1.5:3,r?12:3)}}
+ g.restore();g.fillStyle='#fff';g.shadowColor='#000';g.shadowBlur=4;g.textAlign='left';g.font='15px ui-rounded,system-ui';
+ if(!S.hud){const next=Math.ceil((p.x+1)/gapLen())*gapLen();g.fillText('Power '+Math.round(p.thr*100)+'%   Speed '+Math.round(p.v)+'   Height '+Math.round(p.y)+'   Next runway '+Math.round((next-p.x)/10),60,24)}
+ if(msgT>0){g.textAlign='center';g.fillText(msg,W/2,56,W-20)}g.shadowBlur=0}
+let last=performance.now();(function loop(n){const dt=Math.min(.05,(n-last)/1000)||0;last=n;step(dt);draw();requestAnimationFrame(loop)})(last);
+addEventListener('gamepadconnected',()=>say('Controller connected. Menu button opens settings'));
+if('serviceWorker'in navigator){navigator.serviceWorker.register('sw.js').then(()=>navigator.serviceWorker.ready).then(()=>say('Saved for offline play',4)).catch(()=>{})}
+</script></body></html>
